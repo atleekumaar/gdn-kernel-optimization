@@ -21,7 +21,7 @@ All correctness and timing results below are verified using the challenge harnes
 | `gated_rmsnorm` | **16 / 16** passed | **8.25x** | Single-pass warp/block reduction for RMSNorm + fused SiLU gate multiplication | [`my_submission/phase1_kernels.cu`](my_submission/phase1_kernels.cu) |
 | `conv1d_decode` | **11 / 11** passed | **6.41x** | In-place ring/shift state update + 64-thread blocks tuned for SM occupancy | [`my_submission/phase1_kernels.cu`](my_submission/phase1_kernels.cu) |
 | `gdn_decode` | **11 / 11** passed | **4.91x** | Single-pass register-resident recurrent state update (`H` stays in registers) | [`my_submission/gdn_decode.cu`](my_submission/gdn_decode.cu) |
-| `gdn_prefill` | **10 / 10** passed | **3.80x** (full) / **3.83x** (quick) | Fused Triton prepare + cuBLAS FP16 intra-chunk + 256-thread 16×16 blocked `(I+A)^{-1}` (`sm_75`) / fused chunk recurrence (`sm_80+`) | [`my_submission/gdn_prefill.py`](my_submission/gdn_prefill.py), [`my_submission/gdn_prefill_cublas.cu`](my_submission/gdn_prefill_cublas.cu), [`my_submission/gdn_prefill_inv.cu`](my_submission/gdn_prefill_inv.cu) |
+| `gdn_prefill` | **10 / 10** passed | **3.80x** (full) / **3.83x** (quick) | Fused Triton prepare + cuBLAS FP16 intra-chunk + 256-thread 16×16 blocked `(I+A)^{-1}` + C++/cuBLAS inter-chunk recurrence (`gdn_inter_chunk_cublas_launch`) | [`my_submission/gdn_prefill.py`](my_submission/gdn_prefill.py), [`my_submission/gdn_prefill_cublas.cu`](my_submission/gdn_prefill_cublas.cu), [`my_submission/gdn_prefill_inv.cu`](my_submission/gdn_prefill_inv.cu) |
 
 <details>
 <summary>Verified <code>gdn_prefill</code> Per-Shape Breakdown (Latest Run, <code>--slots gdn_prefill --kernels-only --quick</code>)</summary>
@@ -66,9 +66,9 @@ gdn_prefill     correct           3.83x
 
 ## Architecture & Optimization Highlights
 
-1. **Architecture-Aware Compute (`sm_75` vs `sm_80+` / L4 `sm_89`):**
-   - Automatically selects native **BF16** on `sm_80+` (Ada Lovelace L4 Tensor Cores) and **FP16** on `sm_75` (T4).
-   - Uses cuBLAS FP16 Tensor Core matmuls + 256-thread 16×16 blocked forward substitution (`invert_tril_64_kernel`) on `sm_75`, and `_gdn_fused_chunks_kernel` on `sm_80+`.
+1. **Architecture-Aware `FastBackbone` (`sm_75` vs `sm_80+` / L4 `sm_89`):**
+   - In [`my_submission/backbone.py`](my_submission/backbone.py), `self.sm80 = torch.cuda.get_device_capability(self.device)[0] >= 8` dispatches native **BF16** + [`backbone_kernels.cu`](my_submission/backbone_kernels.cu) on `sm_80+` (including L4 `sm_89` Ada Tensor Cores) and **FP16** + [`backbone_kernels_f16.cu`](my_submission/backbone_kernels_f16.cu) on `sm_75` (T4).
+   - In [`my_submission/gdn_prefill.py`](my_submission/gdn_prefill.py), `run_gdn_prefill()` (called by `solution.gdn_prefill()`) dispatches the verified cuBLAS FP16 + C++/cuBLAS inter-chunk recurrence path (`invert_tril_64_launch` + `gdn_inter_chunk_cublas_launch`) across both T4 and L4. (An experimental Triton `_gdn_fused_chunks_kernel` is also defined in `gdn_prefill.py`, but is not invoked in the active `run_gdn_prefill` dispatch path.)
 2. **End-to-End `FastBackbone` ([`my_submission/backbone.py`](my_submission/backbone.py)):**
    - **Concatenated Projections:** Fuses QKV/gate/projection linear layers to reduce GEMM launch overhead.
    - **Fused Elementwise & Norm Kernels ([`backbone_kernels.cu`](my_submission/backbone_kernels.cu), [`backbone_kernels_f16.cu`](my_submission/backbone_kernels_f16.cu)):** Fused residual addition + RMSNorm, fused SwiGLU MLP activation, and fused prefill/decode attention preparation.
