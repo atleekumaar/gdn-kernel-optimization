@@ -13,54 +13,52 @@ High-performance CUDA C++ and Triton kernel implementations plus an optimized en
 
 All correctness and timing results below are verified using the challenge harness ([`evaluate.py`](evaluate.py)). The full v14 JSON report is committed directly at [`my_submission/score.json`](my_submission/score.json).
 
-### Part 1 — Individual Kernel Benchmarks (Kaggle Tesla T4, `sm_75`)
+### Part 1 — Individual Kernel Benchmarks (Kaggle Tesla T4, `sm_75`, Full Non-Quick Run)
 
 | Kernel | Correctness | Geomean Speedup | Key Techniques | Source |
 | :--- | :--- | :--- | :--- | :--- |
-| `conv1d_prefill` | **10 / 10** passed | **26.46x** | Vectorized `float4`/half4 loads, register-cached causal 1D window, zero-padding fusion | [`my_submission/phase1_kernels.cu`](my_submission/phase1_kernels.cu) |
-| `gated_rmsnorm` | **16 / 16** passed | **8.25x** | Single-pass warp/block reduction for RMSNorm + fused SiLU gate multiplication | [`my_submission/phase1_kernels.cu`](my_submission/phase1_kernels.cu) |
-| `conv1d_decode` | **11 / 11** passed | **6.41x** | In-place ring/shift state update + 64-thread blocks tuned for SM occupancy | [`my_submission/phase1_kernels.cu`](my_submission/phase1_kernels.cu) |
-| `gdn_decode` | **11 / 11** passed | **4.91x** | Single-pass register-resident recurrent state update (`H` stays in registers) | [`my_submission/gdn_decode.cu`](my_submission/gdn_decode.cu) |
-| `gdn_prefill` | **10 / 10** passed | **3.80x** (full) / **3.83x** (quick) | Fused Triton prepare + cuBLAS FP16 intra-chunk + 256-thread 16×16 blocked `(I+A)^{-1}` + C++/cuBLAS inter-chunk recurrence (`gdn_inter_chunk_cublas_launch`) | [`my_submission/gdn_prefill.py`](my_submission/gdn_prefill.py), [`my_submission/gdn_prefill_cublas.cu`](my_submission/gdn_prefill_cublas.cu), [`my_submission/gdn_prefill_inv.cu`](my_submission/gdn_prefill_inv.cu) |
+| `conv1d_prefill` | **10 / 10** passed | **26.42x** | Vectorized `float4`/half4 loads, register-cached causal 1D window, zero-padding fusion | [`my_submission/phase1_kernels.cu`](my_submission/phase1_kernels.cu) |
+| `gated_rmsnorm` | **16 / 16** passed | **8.48x** | Single-pass warp/block reduction for RMSNorm + fused SiLU gate multiplication | [`my_submission/phase1_kernels.cu`](my_submission/phase1_kernels.cu) |
+| `conv1d_decode` | **11 / 11** passed | **6.63x** | In-place ring/shift state update + 64-thread blocks tuned for SM occupancy | [`my_submission/phase1_kernels.cu`](my_submission/phase1_kernels.cu) |
+| `gdn_decode` | **11 / 11** passed | **4.92x** | Single-pass register-resident recurrent state update (`H` stays in registers) | [`my_submission/gdn_decode.cu`](my_submission/gdn_decode.cu) |
+| `gdn_prefill` | **10 / 10** passed | **3.80x** | Fused Triton prepare + cuBLAS FP16 intra-chunk + 256-thread 16×16 blocked `(I+A)^{-1}` + C++/cuBLAS inter-chunk recurrence (`gdn_inter_chunk_cublas_launch`) | [`my_submission/gdn_prefill.py`](my_submission/gdn_prefill.py), [`my_submission/gdn_prefill_cublas.cu`](my_submission/gdn_prefill_cublas.cu), [`my_submission/gdn_prefill_inv.cu`](my_submission/gdn_prefill_inv.cu) |
 
 <details>
-<summary>Verified <code>gdn_prefill</code> Per-Shape Breakdown (Latest Run, <code>--slots gdn_prefill --kernels-only --quick</code>)</summary>
+<summary>Verified Full T4 Run Log (<code>nvidia-smi</code> + <code>python evaluate.py my_submission</code>)</summary>
 
 ```text
-[gdn_prefill] correctness: 10/10 cases passed
-[gdn_prefill]    1x4096: baseline   19.1857 ms   submission    5.2367 ms      3.66x
-[gdn_prefill]    4x2048: baseline   35.9615 ms   submission    9.2603 ms      3.88x
-[gdn_prefill]   1x16384: baseline   82.2754 ms   submission   20.7913 ms      3.96x
-gdn_prefill     correct           3.83x
+NVIDIA-SMI 580.178.04 | Driver Version: 580.178.04 | CUDA Version: 13.0 | GPU 0/1: Tesla T4 (15360 MiB)
+
+[e2e] correctness: top-1 agreement (tie-aware) 0.9947 over 1712 positions (9 mismatches; strict 0.9720), KL mean 9.42e-04 -> PASS
+[e2e] prefill_b1_t4096   baseline   2848.95 ms   submission    741.30 ms     3.81x
+[e2e] prefill_b8_t512    baseline   2428.39 ms   submission    390.61 ms     6.22x
+[e2e] decode_b1_ctx512   baseline     40.94 ms   submission      6.58 ms     6.23x
+[e2e] decode_b32_ctx256  baseline     99.51 ms   submission     19.87 ms     5.00x
+[conv1d_prefill] correctness: 10/10 cases passed | 1x4096: 25.50x | 4x2048: 26.73x | 1x16384: 27.06x -> 26.42x
+[conv1d_decode]  correctness: 11/11 cases passed | 1: 5.80x | 32: 6.02x | 256: 8.35x -> 6.63x
+[gdn_prefill]    correctness: 10/10 cases passed | 1x4096: 3.59x | 4x2048: 3.96x | 1x16384: 3.85x -> 3.80x
+[gdn_decode]     correctness: 11/11 cases passed | 1: 6.19x | 32: 4.46x | 256: 4.32x -> 4.92x
+[gated_rmsnorm]  correctness: 16/16 cases passed | 16: 6.63x | 4096: 6.07x | 65536: 11.25x | 262144: 11.45x -> 8.48x
+end-to-end       correct      5.21x   (geometric mean of 4 scenarios, 224.2 s)
 ```
 
 </details>
 
 ---
 
-### Part 2 — End-to-End `Backbone` Benchmarks (Kaggle Tesla T4, `sm_75`)
+### Part 2 — End-to-End `Backbone` Benchmarks (Kaggle Tesla T4, `sm_75`, Full Non-Quick Run)
 
-#### Latest E2E Run (with INT8 W8A16 Decode GEMV + CUDA Graphs, `--e2e-only --quick`)
+Recorded in [`my_submission/score.json`](my_submission/score.json) (with INT8 W8A16 Decode GEMV + CUDA Graphs):
 
-| Scenario | Speedup | Latency | Accuracy / Quality |
-| :--- | :--- | :--- | :--- |
-| `prefill_b1_t4096` | **3.83x** | — | Top-1 agreement: **0.9947** (9 / 1,712 mismatches) |
-| `prefill_b8_t512` | **6.38x** | — | KL mean: **9.42e-4** |
-| `decode_b1_ctx512` | **6.50x** | **6.51 ms** / step | Finite: **true** |
-| `decode_b32_ctx256` | **4.94x** | **19.42 ms** / step | Status: **PASS** |
-| **E2E Geomean** | **5.29x** | — | — |
+| Scenario | Baseline (ms) | Submission (ms) | Speedup | Accuracy / Quality |
+| :--- | :--- | :--- | :--- | :--- |
+| `prefill_b1_t4096` | 2848.95 | 741.30 | **3.81x** | Top-1 agreement: **0.9947** (9 / 1,712 mismatches) |
+| `prefill_b8_t512` | 2428.39 | 390.61 | **6.22x** | Strict top-1: **0.9720** |
+| `decode_b1_ctx512` | 40.94 | 6.58 | **6.23x** | KL mean: **9.42e-04** |
+| `decode_b32_ctx256` | 99.51 | 19.87 | **5.00x** | Finite: **true** (`PASS`) |
+| **E2E Geomean** | — | — | **5.21x** | — |
 
-#### Full Non-Quick E2E Baseline Reference (recorded in [`my_submission/score.json`](my_submission/score.json))
-
-| Scenario | Baseline (ms) | Submission (ms) | Speedup |
-| :--- | :--- | :--- | :--- |
-| `prefill_b1_t4096` | 2597.257 | 734.062 | **3.54x** |
-| `prefill_b8_t512` | 2494.710 | 464.073 | **5.41x** |
-| `decode_b1_ctx512` | 41.021 | 10.005 | **4.10x** |
-| `decode_b32_ctx256` | 97.125 | 19.559 | **4.95x** |
-| **E2E Geomean** | — | — | **4.44x** (`top1`: 1.0000, `mismatches`: 0, `kl_mean`: 4.96e-4) |
-
-> Adding per-channel INT8 **W8A16 decode GEMV** (`B <= 8`) in [`my_submission/w8a16_gemv.cu`](my_submission/w8a16_gemv.cu) reduced `decode_b1_ctx512` latency from `10.01 ms` down to `6.51 ms` (**4.10x → 6.50x**) and lifted overall E2E geomean from **4.44x → 5.29x**.
+> Adding per-channel INT8 **W8A16 decode GEMV** (`B <= 8`) in [`my_submission/w8a16_gemv.cu`](my_submission/w8a16_gemv.cu) reduced `decode_b1_ctx512` latency from `10.01 ms` down to `6.58 ms` (**4.10x → 6.23x**) and lifted full non-quick E2E geomean from **4.44x → 5.21x**.
 
 ---
 
