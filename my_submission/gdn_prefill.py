@@ -187,19 +187,28 @@ def run_gdn_prefill(qkv, a, b, A_log, dt_bias, invert_fn, inter_cublas_fn=None):
     cd_n = gc[..., -1].exp().reshape(n_chunks, BH, 1, 1).contiguous()
 
     S = torch.empty((BH, D, D), dtype=torch.float32, device=dev)
-    S_f16 = torch.empty((BH, D, D), dtype=torch.float16, device=dev)
-    kv_buf = torch.empty((BH, D, D), dtype=torch.float16, device=dev)
     o_n = torch.empty((n_chunks, BH, CHUNK, D), dtype=torch.float16, device=dev)
 
-    if inter_cublas_fn is None:
-        raise RuntimeError("inter_cublas_fn required")
-    err = inter_cublas_fn(
-        ptr(qd), ptr(kd_t), ptr(u), ptr(w), ptr(attn), ptr(cd_n),
-        ptr(o_n), ptr(S), ptr(S_f16), ptr(kv_buf),
-        ctypes.c_int(n_chunks), ctypes.c_int(BH), stream(),
-    )
-    if err:
-        raise RuntimeError(f"CUDA error in gdn_inter_chunk: {err}")
+    if torch.cuda.get_device_capability(dev)[0] >= 8:
+        VT = 32
+        _gdn_fused_chunks_kernel[(BH, D // VT)](
+            qd, kd_t, u, w, attn, cd_n,
+            o_n, S,
+            n_chunks, BH,
+            D=D, VT=VT, num_warps=4,
+        )
+    else:
+        if inter_cublas_fn is None:
+            raise RuntimeError("inter_cublas_fn required")
+        S_f16 = torch.empty((BH, D, D), dtype=torch.float16, device=dev)
+        kv_buf = torch.empty((BH, D, D), dtype=torch.float16, device=dev)
+        err = inter_cublas_fn(
+            ptr(qd), ptr(kd_t), ptr(u), ptr(w), ptr(attn), ptr(cd_n),
+            ptr(o_n), ptr(S), ptr(S_f16), ptr(kv_buf),
+            ctypes.c_int(n_chunks), ctypes.c_int(BH), stream(),
+        )
+        if err:
+            raise RuntimeError(f"CUDA error in gdn_inter_chunk: {err}")
 
     o_out = o_n.view(n_chunks, B, H, CHUNK, D).permute(1, 0, 3, 2, 4).reshape(B, T_pad, H, D)[:, :T].to(qkv.dtype).contiguous()
     return o_out, S.view(B, H, D, D).contiguous()
