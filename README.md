@@ -1,5 +1,9 @@
 # Gated DeltaNet Kernel Optimization (`Qwen/Qwen3.5-0.8B`)
 
+<p align="center">
+  <img src="assets/gdn_kernel_infographic.jpg" alt="Gated DeltaNet Kernel Challenge Infographic — 5.21x End-to-End Speedup" width="760" />
+</p>
+
 High-performance CUDA C++ and Triton kernel implementations plus an optimized end-to-end `Backbone` for **Qwen3.5-0.8B** in the **Gated DeltaNet Kernel Challenge**.
 
 - **Target Model:** `Qwen/Qwen3.5-0.8B` (Gated DeltaNet linear-attention + GQA hybrid architecture)
@@ -11,7 +15,7 @@ High-performance CUDA C++ and Triton kernel implementations plus an optimized en
 
 ## Benchmark Results & Proof
 
-All correctness and timing results below are verified using the challenge harness ([`evaluate.py`](evaluate.py)). The full v14 JSON report is committed directly at [`my_submission/score.json`](my_submission/score.json).
+All correctness and timing results below are verified using the challenge harness ([`evaluate.py`](evaluate.py)). The full verified JSON report is committed directly at [`my_submission/score.json`](my_submission/score.json).
 
 ### Part 1 — Individual Kernel Benchmarks (Kaggle Tesla T4, `sm_75`, Full Non-Quick Run)
 
